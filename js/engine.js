@@ -1,16 +1,8 @@
 import { CONFIG } from './config.js';
 
-function lerp(a, b, t) {
-  return a + (b - a) * t;
-}
-
-function clamp(v, lo, hi) {
-  return Math.max(lo, Math.min(hi, v));
-}
-
-function rand(lo, hi) {
-  return lo + Math.random() * (hi - lo);
-}
+function lerp(a, b, t) { return a + (b - a) * t; }
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function rand(lo, hi) { return lo + Math.random() * (hi - lo); }
 
 function lerpRgb(c1, c2, t) {
   return [
@@ -19,10 +11,17 @@ function lerpRgb(c1, c2, t) {
     Math.round(lerp(c1[2], c2[2], t)),
   ];
 }
-
 function rgb(c, a = 1) {
   return a >= 1 ? `rgb(${c[0]},${c[1]},${c[2]})` : `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(2)})`;
 }
+
+const POWERUP_META = {
+  shield: { color: '#38bdf8', bg: 'rgba(56,189,248,0.24)', glyph: 'S', toast: 'SHIELD — blocks 1 hit!' },
+  magnet: { color: '#c084fc', bg: 'rgba(192,132,252,0.24)', glyph: 'M', toast: 'MAGNET — pulls shards!' },
+  slow:   { color: '#2dd4bf', bg: 'rgba(45,212,191,0.24)', glyph: 'T', toast: 'SLOW-MO — steady pace!' },
+  double: { color: '#facc15', bg: 'rgba(250,204,21,0.24)', glyph: '2x', toast: '2x BOOST — double score!' },
+  heart:  { color: '#4ade80', bg: 'rgba(74,222,128,0.24)', glyph: '+', toast: '+1 HEART restored!' },
+};
 
 export class GameEngine {
   constructor(canvas, sound, callbacks) {
@@ -50,30 +49,47 @@ export class GameEngine {
     this.stars = [];
     this.haze = [];
 
+    // Interactive Tour Guide state
+    this.tourActive = false;
+    this.tourStep = 0; // 0=jump, 1=double-jump, 2=slide, 3=done
+    this.tourPausedForPrompt = false;
+    this.tourBanner = null;
+    this.tourCompletedOnce = false;
+
     this.resetState();
     this.resize();
   }
 
-  setSkin(skin) {
-    if (skin) this.skin = skin;
-  }
+  setSkin(skin) { if (skin) this.skin = skin; }
 
   resetState() {
     this.score = 0;
     this.distance = 0;
+    this.elapsedRun = 0;
     this.shardsCollected = 0;
     this.dronesSlid = 0;
     this.nearMisses = 0;
     this.powerupsGot = 0;
     this.combo = 1;
     this.comboTimer = 0;
-    this.speed = CONFIG.startSpeed;
-    this.spawnTimer = 0.72;
-    this.powerupTimer = rand(CONFIG.powerupMinGap, CONFIG.powerupMaxGap);
+    this.obstaclesSpawned = 0;
 
+    // Regulated speed controller
+    this.baseSpeed = CONFIG.startSpeed;
+    this.speed = CONFIG.startSpeed;
+    this.hitDipTimer = 0;
+
+    // Survival: 3 Energy Hearts + forgiving grace
+    this.hearts = CONFIG.maxHearts;
+    this.graceTimer = 0;
     this.shieldActive = false;
-    this.shieldGrace = 0;
     this.magnetTimer = 0;
+    this.slowTimer = 0;
+    this.doubleTimer = 0;
+
+    this.spawnTimer = 1.05;
+    this.powerupTimer = CONFIG.firstPowerupDelay;
+    this.lastObstacleType = 'barrier';
 
     const px = Math.round(this.width * CONFIG.playerXRatio);
     const scarf = [];
@@ -105,6 +121,8 @@ export class GameEngine {
     this.popups = [];
     this.hitStop = 0;
     this.shake = 0;
+    this.tourPausedForPrompt = false;
+    this.tourBanner = null;
   }
 
   resize() {
@@ -131,49 +149,23 @@ export class GameEngine {
     let x = 0;
     while (x < 960) {
       const w = rand(46, 98);
-      this.farBuildings.push({
-        x,
-        w,
-        h: rand(70, 195),
-        beacon: Math.random() > 0.65,
-        phase: Math.random() * Math.PI * 2,
-      });
+      this.farBuildings.push({ x, w, h: rand(70, 195), beacon: Math.random() > 0.65, phase: Math.random() * Math.PI * 2 });
       x += w + rand(4, 18);
     }
-
     this.midBuildings = [];
     x = 0;
     while (x < 960) {
       const w = rand(38, 86);
-      this.midBuildings.push({
-        x,
-        w,
-        h: rand(42, 132),
-        lit: Math.random() > 0.35,
-        antenna: Math.random() > 0.72,
-      });
+      this.midBuildings.push({ x, w, h: rand(42, 132), lit: Math.random() > 0.35, antenna: Math.random() > 0.72 });
       x += w + rand(12, 34);
     }
-
     this.stars = [];
     for (let i = 0; i < 44; i++) {
-      this.stars.push({
-        x: Math.random(),
-        y: Math.random() * 0.56,
-        r: rand(0.8, 2.0),
-        phase: Math.random() * Math.PI * 2,
-      });
+      this.stars.push({ x: Math.random(), y: Math.random() * 0.56, r: rand(0.8, 2.0), phase: Math.random() * Math.PI * 2 });
     }
-
     this.haze = [];
     for (let i = 0; i < 4; i++) {
-      this.haze.push({
-        x: rand(0, this.width),
-        y: rand(60, this.groundY * 0.58),
-        w: rand(120, 220),
-        h: rand(18, 34),
-        sp: rand(12, 26),
-      });
+      this.haze.push({ x: rand(0, this.width), y: rand(60, this.groundY * 0.58), w: rand(120, 220), h: rand(18, 34), sp: rand(12, 26) });
     }
   }
 
@@ -191,13 +183,48 @@ export class GameEngine {
     this.rafId = requestAnimationFrame(tick);
   }
 
-  startGame() {
+  startGame({ withTour = false } = {}) {
     this.sound.unlock();
     this.resetState();
+    this.tourActive = Boolean(withTour);
+    this.tourStep = 0;
+    this.tourCompletedOnce = false;
     this.mode = 'playing';
     this.sound.setMusicDuck(false);
+    this.sound.setMusicRate(1.0);
     this.sound.setMusicPlaying(true);
+
+    if (this.tourActive) {
+      // Seed clean scripted teaching sequence!
+      this._seedTourSequence();
+    }
     this._emitHud();
+  }
+
+  skipTour() {
+    this.tourActive = false;
+    this.tourPausedForPrompt = false;
+    this.tourBanner = null;
+    this.cb.onTourChange(null);
+    this.cb.onTourComplete();
+  }
+
+  _seedTourSequence() {
+    // 1) Easy low barrier for Jump
+    this.obstacles = [
+      { type: 'barrier', x: this.player.x + 290, y: this.groundY - 40, w: 30, h: 40, passed: false, tourTag: 'jump' },
+      // 2) Tall barrier for Double-Jump
+      { type: 'barrier', x: this.player.x + 690, y: this.groundY - 68, w: 34, h: 68, passed: false, tourTag: 'double' },
+      // 3) Drone for Slide
+      { type: 'drone', x: this.player.x + 1110, y: this.groundY - 72, w: 54, h: 30, passed: false, bobPhase: 0, tourTag: 'slide' },
+    ];
+    this._spawnShardArc(this.player.x + 305, this.groundY - 92, 3);
+    this._spawnShardArc(this.player.x + 707, this.groundY - 128, 3);
+    // Rewarding Shield right after the slide lesson!
+    this.powerups.push({ type: 'shield', x: this.player.x + 1320, y: this.groundY - 44, r: 18, phase: 0 });
+    this.spawnTimer = 4.6;
+    this.powerupTimer = 7.5;
+    this.cb.onTourChange({ step: 1, total: 3, title: 'STEP 1/3 · JUMP', body: 'Tap anywhere when you reach the barrier.' });
   }
 
   pause() {
@@ -217,20 +244,63 @@ export class GameEngine {
 
   toTitle() {
     this.resetState();
+    this.tourActive = false;
+    this.cb.onTourChange(null);
     this.mode = 'title';
+    this.sound.setMusicRate(1.0);
     this.sound.setMusicPlaying(false);
   }
 
   queueJump() {
     if (this.mode !== 'playing') return;
     this.sound.unlock();
-    this.player.jumpBuffer = CONFIG.jumpBufferTime;
+    const p = this.player;
+
+    // Advance interactive tour on jump!
+    if (this.tourActive && this.tourPausedForPrompt) {
+      if (this.tourStep === 0) {
+        this.tourPausedForPrompt = false;
+        this.tourStep = 1;
+        this.sound.guideGood();
+        this._spawnPopup(p.x, p.y - 68, 'NICE JUMP!', '#38bdf8');
+        this.cb.onTourChange({ step: 2, total: 3, title: 'STEP 2/3 · DOUBLE-JUMP', body: 'Tap AGAIN in mid-air to clear tall walls.' });
+        this._executeJump(false);
+        return;
+      } else if (this.tourStep === 1) {
+        this.tourPausedForPrompt = false;
+        this.tourStep = 2;
+        this.sound.guideGood();
+        this._spawnPopup(p.x, p.y - 78, 'AWESOME ×2!', '#38bdf8');
+        this.cb.onTourChange({ step: 3, total: 3, title: 'STEP 3/3 · SLIDE', body: 'Swipe ↓ or tap SLIDE to duck under drones.' });
+        this._executeJump(!p.grounded);
+        return;
+      }
+      // Step 2 waits for slide, not jump
+      if (this.tourStep === 2) return;
+    }
+
+    p.jumpBuffer = CONFIG.jumpBufferTime;
   }
 
   triggerSlide() {
     if (this.mode !== 'playing') return;
     this.sound.unlock();
     const p = this.player;
+
+    if (this.tourActive && this.tourPausedForPrompt && this.tourStep === 2) {
+      this.tourPausedForPrompt = false;
+      this.tourStep = 3;
+      this.tourActive = false;
+      this.tourCompletedOnce = true;
+      this.sound.guideGood();
+      this._spawnPopup(p.x, p.y - 52, 'YOU GOT IT!', '#4ade80');
+      this.cb.onTourChange({ step: 3, total: 3, title: 'TOUR COMPLETE!', body: 'Grab S · M · T · 2× · + power-ups! Good luck.' });
+      this.cb.onTourComplete();
+      setTimeout(() => {
+        if (!this.tourActive) this.cb.onTourChange(null);
+      }, 3200);
+    }
+
     if (p.grounded) {
       if (p.slideTimer <= 0.12) {
         this.sound.slide();
@@ -259,7 +329,6 @@ export class GameEngine {
     if (isDouble) {
       p.spin = Math.PI * 2;
       this.sound.doubleJump();
-      // Jet thruster spark cone downward
       for (let i = 0; i < 12; i++) {
         this.particles.push({
           x: p.x + rand(-8, 8),
@@ -284,7 +353,6 @@ export class GameEngine {
     const i0 = Math.floor(raw);
     const i1 = (i0 + 1) % themes.length;
     const frac = raw - i0;
-    // Smooth cross-fade in the last 22% of each biome phase
     const t = frac > 0.78 ? (frac - 0.78) / 0.22 : 0;
     const a = themes[i0];
     const b = themes[i1];
@@ -300,80 +368,75 @@ export class GameEngine {
     };
   }
 
+  _paceZone() {
+    for (const z of CONFIG.paceZones) {
+      if (this.speed <= z.max) return z.name;
+    }
+    return 'APEX';
+  }
+
   _spawnPowerup() {
-    const type = !this.shieldActive && Math.random() < 0.52 ? 'shield' : 'magnet';
-    const yOff = Math.random() < 0.5 ? 58 : 112;
+    const pool = ['shield', 'magnet', 'slow', 'double'];
+    // Smart heal: only spawn Repair Heart when player is missing a heart!
+    if (this.hearts < CONFIG.maxHearts) {
+      pool.push('heart', 'heart');
+    }
+    const filtered = this.shieldActive ? pool.filter((x) => x !== 'shield') : pool;
+    const type = filtered[Math.floor(Math.random() * filtered.length)];
+    const yOff = Math.random() < 0.5 ? 58 : 108;
     this.powerups.push({
       type,
-      x: this.width + 60,
+      x: this.width + 70,
       y: this.groundY - yOff,
-      r: 17,
+      r: 18,
       phase: Math.random() * Math.PI * 2,
     });
   }
 
   _spawnObstacle() {
+    this.obstaclesSpawned++;
     const x = this.width + 60;
     const diff = clamp((this.speed - CONFIG.startSpeed) / (CONFIG.maxSpeed - CONFIG.startSpeed), 0, 1);
-    const roll = Math.random();
 
-    if (roll < 0.34) {
-      const tall = diff > 0.25 && Math.random() < 0.38;
+    // Gentle confidence-building opening wave (first 3 spawns)
+    if (this.obstaclesSpawned <= 3) {
+      const h = 38;
+      this.obstacles.push({ type: 'barrier', x, y: this.groundY - h, w: 28, h, passed: false });
+      this._spawnShardArc(x + 14, this.groundY - 88, 3);
+      this.lastObstacleType = 'barrier';
+      return;
+    }
+
+    const roll = Math.random();
+    if (roll < 0.36) {
+      const tall = diff > 0.35 && Math.random() < 0.35;
       const w = tall ? 34 : 30;
-      const h = tall ? 66 : 42;
-      this.obstacles.push({
-        type: 'barrier',
-        x,
-        y: this.groundY - h,
-        w,
-        h,
-        passed: false,
-      });
-      this._spawnShardArc(x + w * 0.5, this.groundY - h - 42, 3);
-    } else if (roll < 0.62) {
+      const h = tall ? 64 : 40;
+      this.obstacles.push({ type: 'barrier', x, y: this.groundY - h, w, h, passed: false });
+      this._spawnShardArc(x + w * 0.5, this.groundY - h - 44, 3);
+      this.lastObstacleType = 'barrier';
+    } else if (roll < 0.64) {
       const h = 30;
       const w = 52;
-      const clearance = 38;
-      this.obstacles.push({
-        type: 'drone',
-        x,
-        y: this.groundY - clearance - h,
-        w,
-        h,
-        passed: false,
-        bobPhase: Math.random() * Math.PI * 2,
-      });
+      const clearance = 42; // extra generous slide headroom!
+      this.obstacles.push({ type: 'drone', x, y: this.groundY - clearance - h, w, h, passed: false, bobPhase: Math.random() * Math.PI * 2 });
       for (let i = 0; i < 3; i++) {
-        this.shards.push({
-          x: x - 10 + i * 32,
-          y: this.groundY - 18,
-          r: 8,
-          got: false,
-          phase: i * 0.5,
-        });
+        this.shards.push({ x: x - 10 + i * 32, y: this.groundY - 18, r: 8, got: false, phase: i * 0.5 });
       }
-    } else if (roll < 0.82) {
-      // New Laser Gate — pulsing horizontal beam safe to slide beneath!
-      const gateW = 18;
+      this.lastObstacleType = 'drone';
+    } else if (roll < 0.84) {
       const beamH = 12;
-      const clearance = 37;
-      this.obstacles.push({
-        type: 'laser',
-        x,
-        y: this.groundY - clearance - beamH - 18,
-        w: 62,
-        h: beamH + 18,
-        postW: gateW,
-        passed: false,
-        pulse: Math.random() * Math.PI * 2,
-      });
-      this._spawnShardArc(x + 31, this.groundY - 110, 3);
+      const clearance = 41;
+      this.obstacles.push({ type: 'laser', x, y: this.groundY - clearance - beamH - 18, w: 62, h: beamH + 18, passed: false, pulse: Math.random() * Math.PI * 2 });
+      this._spawnShardArc(x + 31, this.groundY - 114, 3);
+      this.lastObstacleType = 'laser';
     } else {
-      const w = 26;
-      const h = 36;
+      const w = 24;
+      const h = 34;
       this.obstacles.push({ type: 'barrier', x, y: this.groundY - h, w, h, passed: false });
-      this.obstacles.push({ type: 'barrier', x: x + 32, y: this.groundY - h, w, h, passed: false });
-      this._spawnShardArc(x + 28, this.groundY - 96, 4);
+      this.obstacles.push({ type: 'barrier', x: x + 30, y: this.groundY - h, w, h, passed: false });
+      this._spawnShardArc(x + 27, this.groundY - 94, 4);
+      this.lastObstacleType = 'double';
     }
   }
 
@@ -381,28 +444,13 @@ export class GameEngine {
     const spread = 34;
     for (let i = 0; i < count; i++) {
       const t = count === 1 ? 0 : (i / (count - 1)) * 2 - 1;
-      this.shards.push({
-        x: cx + t * spread * (count * 0.45),
-        y: peakY + t * t * 30,
-        r: 8,
-        got: false,
-        phase: i * 0.4,
-      });
+      this.shards.push({ x: cx + t * spread * (count * 0.45), y: peakY + t * t * 30, r: 8, got: false, phase: i * 0.4 });
     }
   }
 
   _spawnDust(x, y, count, color) {
     for (let i = 0; i < count; i++) {
-      this.particles.push({
-        x: x + rand(-10, 10),
-        y: y + rand(-4, 2),
-        vx: rand(-130, -30),
-        vy: rand(-90, -20),
-        life: rand(0.22, 0.42),
-        maxLife: 0.42,
-        r: rand(2.2, 4.6),
-        color,
-      });
+      this.particles.push({ x: x + rand(-10, 10), y: y + rand(-4, 2), vx: rand(-130, -30), vy: rand(-90, -20), life: rand(0.22, 0.42), maxLife: 0.42, r: rand(2.2, 4.6), color });
     }
   }
 
@@ -410,21 +458,12 @@ export class GameEngine {
     for (let i = 0; i < count; i++) {
       const a = (Math.PI * 2 * i) / count + rand(-0.2, 0.2);
       const sp = rand(80, 260);
-      this.particles.push({
-        x,
-        y,
-        vx: Math.cos(a) * sp,
-        vy: Math.sin(a) * sp,
-        life: rand(0.28, 0.52),
-        maxLife: 0.52,
-        r: rand(2.5, 5.2),
-        color,
-      });
+      this.particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rand(0.28, 0.52), maxLife: 0.52, r: rand(2.5, 5.2), color });
     }
   }
 
   _spawnPopup(x, y, text, color = '#facc15') {
-    this.popups.push({ x, y, text, color, life: 0.78, maxLife: 0.78 });
+    this.popups.push({ x, y, text, color, life: 0.85, maxLife: 0.85 });
   }
 
   _emitHud() {
@@ -432,26 +471,43 @@ export class GameEngine {
       score: Math.floor(this.score),
       combo: this.combo,
       shards: this.shardsCollected,
+      hearts: this.hearts,
+      maxHearts: CONFIG.maxHearts,
       shield: this.shieldActive,
       magnetTimer: this.magnetTimer,
+      slowTimer: this.slowTimer,
+      doubleTimer: this.doubleTimer,
+      speedPct: Math.round(((this.speed - CONFIG.startSpeed) / (CONFIG.maxSpeed - CONFIG.startSpeed)) * 100),
+      paceZone: this._paceZone(),
     });
   }
 
   _updateScarf(dt, step) {
     const p = this.player;
     const sliding = p.slideTimer > 0;
-    const anchorX = p.x - (sliding ? 12 : 8);
-    const anchorY = p.y - (sliding ? 15 : 34);
-    p.scarf[0].x = anchorX;
-    p.scarf[0].y = anchorY;
+    p.scarf[0].x = p.x - (sliding ? 12 : 8);
+    p.scarf[0].y = p.y - (sliding ? 15 : 34);
     for (let i = 1; i < p.scarf.length; i++) {
       const prev = p.scarf[i - 1];
       const cur = p.scarf[i];
       cur.x -= step * 0.42;
-      const targetX = prev.x - 8;
-      const targetY = prev.y + Math.sin(this.time * 16 + i * 0.9) * 3.5;
-      cur.x = lerp(cur.x, targetX, clamp(dt * 20, 0, 1));
-      cur.y = lerp(cur.y, targetY, clamp(dt * 16, 0, 1));
+      cur.x = lerp(cur.x, prev.x - 8, clamp(dt * 20, 0, 1));
+      cur.y = lerp(cur.y, prev.y + Math.sin(this.time * 16 + i * 0.9) * 3.5, clamp(dt * 16, 0, 1));
+    }
+  }
+
+  _checkTourTriggers() {
+    if (!this.tourActive) return;
+    const p = this.player;
+    for (const o of this.obstacles) {
+      const dist = o.x - p.x;
+      if (o.tourTag === 'jump' && this.tourStep === 0 && dist < 115 && dist > 10) {
+        this.tourPausedForPrompt = true;
+      } else if (o.tourTag === 'double' && this.tourStep === 1 && dist < 135 && dist > 10) {
+        this.tourPausedForPrompt = true;
+      } else if (o.tourTag === 'slide' && this.tourStep === 2 && dist < 135 && dist > 10) {
+        this.tourPausedForPrompt = true;
+      }
     }
   }
 
@@ -464,16 +520,13 @@ export class GameEngine {
     }
 
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 28);
-    if (this.hitStop > 0) {
-      this.hitStop -= dt;
-      return;
-    }
+    if (this.hitStop > 0) { this.hitStop -= dt; return; }
 
     if (this.mode === 'title') {
-      this.scrollX += 150 * dt;
-      this.player.runPhase += dt * 11;
+      this.scrollX += 140 * dt;
+      this.player.runPhase += dt * 10.5;
       this.player.y = this.groundY;
-      this._updateScarf(dt, 150 * dt);
+      this._updateScarf(dt, 140 * dt);
       return;
     }
 
@@ -482,35 +535,55 @@ export class GameEngine {
       return;
     }
 
-    this.speed = Math.min(CONFIG.maxSpeed, this.speed + CONFIG.speedRampPerSec * dt);
-    const step = this.speed * dt;
+    // Interactive Tour slow-motion hold (smooth, never jarring)
+    this._checkTourTriggers();
+    const tourTimeScale = this.tourPausedForPrompt ? 0.08 : 1.0;
+    const effDt = dt * tourTimeScale;
+
+    this.elapsedRun += effDt;
+
+    // REGULATED SPEED CURVE — smooth asymptotic rise toward maxSpeed (no runaway spikes!)
+    const progress = 1 - Math.exp(-this.elapsedRun / CONFIG.speedHalfLifeSec);
+    this.baseSpeed = lerp(CONFIG.startSpeed, CONFIG.maxSpeed, progress);
+
+    let targetSpeed = this.baseSpeed;
+    if (this.tourActive) targetSpeed = CONFIG.startSpeed; // calm teaching pace!
+    if (this.slowTimer > 0) targetSpeed *= CONFIG.slowMoFactor;
+    if (this.hitDipTimer > 0) targetSpeed *= CONFIG.hitSpeedDip;
+
+    // Smoothly interpolate speed up or down (no sudden jumps or drops!)
+    this.speed = lerp(this.speed, targetSpeed, clamp(effDt * CONFIG.speedLerpRate, 0, 1));
+    this.sound.setMusicRate(this.slowTimer > 0 ? 0.86 : 1.0);
+
+    const step = this.speed * effDt;
     this.scrollX += step;
     this.distance += step;
-    this.score += step * CONFIG.distanceScoreRate;
+    const mult = this.doubleTimer > 0 ? 2 : 1;
+    this.score += step * CONFIG.distanceScoreRate * mult;
 
     if (this.comboTimer > 0) {
-      this.comboTimer -= dt;
+      this.comboTimer -= effDt;
       if (this.comboTimer <= 0) this.combo = 1;
     }
-    if (this.shieldGrace > 0) this.shieldGrace = Math.max(0, this.shieldGrace - dt);
-    if (this.magnetTimer > 0) this.magnetTimer = Math.max(0, this.magnetTimer - dt);
+    if (this.graceTimer > 0) this.graceTimer = Math.max(0, this.graceTimer - effDt);
+    if (this.hitDipTimer > 0) this.hitDipTimer = Math.max(0, this.hitDipTimer - effDt);
+    if (this.magnetTimer > 0) this.magnetTimer = Math.max(0, this.magnetTimer - effDt);
+    if (this.slowTimer > 0) this.slowTimer = Math.max(0, this.slowTimer - effDt);
+    if (this.doubleTimer > 0) this.doubleTimer = Math.max(0, this.doubleTimer - effDt);
 
     const p = this.player;
     p.jumpBuffer = Math.max(0, p.jumpBuffer - dt);
-    p.coyote = p.grounded ? CONFIG.coyoteTime : Math.max(0, p.coyote - dt);
-    if (p.slideTimer > 0) p.slideTimer = Math.max(0, p.slideTimer - dt);
+    p.coyote = p.grounded ? CONFIG.coyoteTime : Math.max(0, p.coyote - effDt);
+    if (p.slideTimer > 0) p.slideTimer = Math.max(0, p.slideTimer - effDt);
 
-    if (p.jumpBuffer > 0) {
-      if (p.coyote > 0) {
-        this._executeJump(false);
-      } else if (p.jumpsLeft > 0) {
-        this._executeJump(true);
-      }
+    if (p.jumpBuffer > 0 && !this.tourPausedForPrompt) {
+      if (p.coyote > 0) this._executeJump(false);
+      else if (p.jumpsLeft > 0) this._executeJump(true);
     }
 
     if (!p.grounded) {
-      p.vy += CONFIG.gravity * dt;
-      p.y += p.vy * dt;
+      p.vy += CONFIG.gravity * effDt;
+      p.y += p.vy * effDt;
       if (p.y >= this.groundY) {
         p.y = this.groundY;
         p.vy = 0;
@@ -522,53 +595,60 @@ export class GameEngine {
         this._spawnDust(p.x, this.groundY, 7, 'rgba(248,250,252,0.65)');
       }
     } else {
-      p.runPhase += dt * (8.5 + this.speed * 0.011);
+      p.runPhase += effDt * (8.2 + this.speed * 0.01);
     }
 
-    if (p.spin > 0) p.spin = Math.max(0, p.spin - dt * 15);
-    p.squash = lerp(p.squash, p.slideTimer > 0 ? 1.2 : 1, dt * 14);
-    p.stretch = lerp(p.stretch, p.slideTimer > 0 ? 0.65 : 1, dt * 14);
+    if (p.spin > 0) p.spin = Math.max(0, p.spin - effDt * 15);
+    p.squash = lerp(p.squash, p.slideTimer > 0 ? 1.2 : 1, clamp(effDt * 14, 0, 1));
+    p.stretch = lerp(p.stretch, p.slideTimer > 0 ? 0.65 : 1, clamp(effDt * 14, 0, 1));
 
     p.trail.unshift({ x: p.x, y: p.y - (p.slideTimer > 0 ? 12 : 24) });
     if (p.trail.length > 9) p.trail.pop();
     for (let i = 0; i < p.trail.length; i++) p.trail[i].x -= step * 0.55;
-    this._updateScarf(dt, step);
+    this._updateScarf(effDt, step);
 
-    // Spawn obstacles & power-ups
-    this.spawnTimer -= dt;
-    if (this.spawnTimer <= 0) {
-      this._spawnObstacle();
-      const speedFactor = CONFIG.startSpeed / this.speed;
-      this.spawnTimer = rand(CONFIG.minSpawnGap, CONFIG.maxSpawnGap) * (0.45 + 0.55 * speedFactor);
-    }
-    this.powerupTimer -= dt;
-    if (this.powerupTimer <= 0) {
-      this._spawnPowerup();
-      this.powerupTimer = rand(CONFIG.powerupMinGap, CONFIG.powerupMaxGap);
+    // Distance-guaranteed fair obstacle spawning
+    if (!this.tourActive) {
+      this.spawnTimer -= effDt;
+      const last = this.obstacles[this.obstacles.length - 1];
+      const safeRight = !last || (this.width + 60 - (last.x + last.w)) >= CONFIG.minPixelGap;
+      if (this.spawnTimer <= 0 && safeRight) {
+        this._spawnObstacle();
+        const extra = this.lastObstacleType === 'laser' || this.lastObstacleType === 'drone' ? 0.16 : 0;
+        this.spawnTimer = rand(CONFIG.minReactionSec, CONFIG.maxReactionSec) + extra;
+      }
+
+      this.powerupTimer -= effDt;
+      if (this.powerupTimer <= 0) {
+        this._spawnPowerup();
+        this.powerupTimer = rand(CONFIG.powerupMinGap, CONFIG.powerupMaxGap);
+      }
     }
 
     const ph = p.slideTimer > 0 ? CONFIG.playerSlideH : CONFIG.playerH;
-    const px = p.x - p.w * 0.5 + 5;
-    const py = p.y - ph + 4;
-    const pw = p.w - 10;
-    const boxH = ph - 6;
+    const px = p.x - p.w * 0.5 + 6;
+    const py = p.y - ph + 5;
+    const pw = p.w - 12;
+    const boxH = ph - 7;
+    const ins = CONFIG.hitboxInset;
 
     // Obstacles
     for (let i = this.obstacles.length - 1; i >= 0; i--) {
       const o = this.obstacles[i];
       o.x -= step;
+      const oy = o.type === 'drone' ? o.y + Math.sin(this.time * 4.5 + o.bobPhase) * 3.5 : o.y;
 
-      const oy = o.type === 'drone' ? o.y + Math.sin(this.time * 5 + o.bobPhase) * 4 : o.y;
       const hit =
-        px < o.x + o.w - 4 &&
-        px + pw > o.x + 4 &&
-        py < oy + o.h - 4 &&
-        py + boxH > oy + 4;
+        px < o.x + o.w - ins &&
+        px + pw > o.x + ins &&
+        py < oy + o.h - ins &&
+        py + boxH > oy + ins;
 
-      if (hit && this.shieldGrace <= 0) {
+      if (hit && this.graceTimer <= 0 && !this.tourActive) {
         if (this.shieldActive) {
           this.shieldActive = false;
-          this.shieldGrace = CONFIG.shieldGraceSec;
+          this.graceTimer = CONFIG.shieldGraceSec;
+          this.hitDipTimer = 1.4;
           this.hitStop = 0.05;
           this.shake = 10;
           this.sound.shieldBreak();
@@ -577,21 +657,33 @@ export class GameEngine {
           this.obstacles.splice(i, 1);
           continue;
         }
-        this._triggerGameOver();
-        return;
+        // 3-Heart Forgiving Hit!
+        this.hearts--;
+        this.obstacles.splice(i, 1);
+        if (this.hearts <= 0) {
+          this._triggerGameOver();
+          return;
+        }
+        this.combo = 1;
+        this.graceTimer = CONFIG.hitGraceSec;
+        this.hitDipTimer = CONFIG.hitSpeedRecoverSec;
+        this.hitStop = 0.06;
+        this.shake = 11;
+        this.sound.hurt();
+        this._spawnBurst(p.x, p.y - ph * 0.5, 16, '#fb7185');
+        this._spawnPopup(p.x, p.y - ph - 14, `${this.hearts} ♥ LEFT`, '#fb7185');
+        continue;
       }
 
       if (!o.passed && o.x + o.w < px) {
         o.passed = true;
-        if ((o.type === 'drone' || o.type === 'laser') && p.slideTimer > 0) {
-          this.dronesSlid++;
-        }
-        const verticalClear = Math.abs((py + boxH) - oy) < 26 || Math.abs(py - (oy + o.h)) < 24;
+        if ((o.type === 'drone' || o.type === 'laser') && p.slideTimer > 0) this.dronesSlid++;
+        const verticalClear = Math.abs((py + boxH) - oy) < 28 || Math.abs(py - (oy + o.h)) < 26;
         if (verticalClear) {
           this.nearMisses++;
-          this.score += CONFIG.nearMissPoints;
+          this.score += CONFIG.nearMissPoints * mult;
           this.sound.nearMiss();
-          this._spawnPopup(p.x + 12, p.y - ph - 12, `+${CONFIG.nearMissPoints} CLOSE!`, '#38bdf8');
+          this._spawnPopup(p.x + 12, p.y - ph - 12, `+${CONFIG.nearMissPoints * mult} CLOSE!`, '#38bdf8');
         }
       }
 
@@ -605,25 +697,24 @@ export class GameEngine {
       const puy = pu.y + Math.sin(this.time * 4.5 + pu.phase) * 6;
       const dx = p.x - pu.x;
       const dy = (p.y - ph * 0.5) - puy;
-      if (dx * dx + dy * dy < 38 * 38) {
+      if (dx * dx + dy * dy < 40 * 40) {
         this.powerupsGot++;
         this.sound.powerup(pu.type);
-        if (pu.type === 'shield') {
-          this.shieldActive = true;
-          this._spawnBurst(pu.x, puy, 16, '#38bdf8');
-          this._spawnPopup(pu.x, puy - 12, 'SHIELD ON', '#38bdf8');
-        } else {
-          this.magnetTimer = CONFIG.magnetDuration;
-          this._spawnBurst(pu.x, puy, 16, '#a78bfa');
-          this._spawnPopup(pu.x, puy - 12, 'MAGNET!', '#c4b5fd');
-        }
+        const meta = POWERUP_META[pu.type];
+        if (pu.type === 'shield') this.shieldActive = true;
+        else if (pu.type === 'magnet') this.magnetTimer = CONFIG.magnetDuration;
+        else if (pu.type === 'slow') this.slowTimer = CONFIG.slowDuration;
+        else if (pu.type === 'double') this.doubleTimer = CONFIG.doubleScoreDuration;
+        else if (pu.type === 'heart') this.hearts = Math.min(CONFIG.maxHearts, this.hearts + 1);
+        this._spawnBurst(pu.x, puy, 16, meta.color);
+        this._spawnPopup(pu.x, puy - 14, meta.toast, meta.color);
         this.powerups.splice(i, 1);
         continue;
       }
       if (pu.x < -50) this.powerups.splice(i, 1);
     }
 
-    // Shards (with magnet pull!)
+    // Shards
     for (let i = this.shards.length - 1; i >= 0; i--) {
       const s = this.shards[i];
       s.x -= step;
@@ -634,7 +725,7 @@ export class GameEngine {
         const mdy = (p.y - ph * 0.5) - sy;
         const dist = Math.hypot(mdx, mdy);
         if (dist < CONFIG.magnetRadius && dist > 1) {
-          const pull = clamp((1 - dist / CONFIG.magnetRadius) * 1.15 + 0.35, 0.35, 1.35) * 680 * dt;
+          const pull = clamp((1 - dist / CONFIG.magnetRadius) * 1.15 + 0.35, 0.35, 1.35) * 700 * effDt;
           s.x += (mdx / dist) * pull;
           s.y += (mdy / dist) * pull;
           sy = s.y;
@@ -643,11 +734,11 @@ export class GameEngine {
 
       const dx = p.x - s.x;
       const dy = (p.y - ph * 0.5) - sy;
-      if (!s.got && dx * dx + dy * dy < 34 * 34) {
+      if (!s.got && dx * dx + dy * dy < 36 * 36) {
         s.got = true;
         this.shardsCollected++;
         this.comboTimer = CONFIG.comboDecaySec;
-        const pts = CONFIG.shardPoints * this.combo;
+        const pts = CONFIG.shardPoints * this.combo * mult;
         this.score += pts;
         this.sound.shard(this.combo);
         this._spawnBurst(s.x, sy, 8, '#facc15');
@@ -685,6 +776,7 @@ export class GameEngine {
     this.hitStop = 0.08;
     this.shake = 14;
     this.sound.hit();
+    this.sound.setMusicRate(1.0);
     this.sound.setMusicDuck(true);
     this._spawnBurst(this.player.x, this.player.y - 24, 22, '#fb923c');
     this.cb.onGameOver({
@@ -705,11 +797,8 @@ export class GameEngine {
     const accentStr = rgb(t.accent);
 
     ctx.save();
-    if (this.shake > 0) {
-      ctx.translate(rand(-this.shake, this.shake), rand(-this.shake, this.shake));
-    }
+    if (this.shake > 0) ctx.translate(rand(-this.shake, this.shake), rand(-this.shake, this.shake));
 
-    // Sky gradient (smoothly cross-faded)
     const sky = ctx.createLinearGradient(0, 0, 0, gY);
     sky.addColorStop(0, rgb(t.skyTop));
     sky.addColorStop(0.62, rgb(t.skyMid));
@@ -717,7 +806,6 @@ export class GameEngine {
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, w, gY);
 
-    // Stars
     for (const st of this.stars) {
       const tw = 0.4 + 0.6 * Math.sin(this.time * 2.1 + st.phase);
       ctx.fillStyle = `rgba(248, 250, 252, ${(tw * 0.55).toFixed(2)})`;
@@ -726,7 +814,6 @@ export class GameEngine {
       ctx.fill();
     }
 
-    // Drifting atmosphere haze bands
     for (const hz of this.haze) {
       ctx.fillStyle = rgb(t.sun, 0.08);
       ctx.beginPath();
@@ -734,7 +821,6 @@ export class GameEngine {
       ctx.fill();
     }
 
-    // Glowing horizon sun
     const sunR = Math.min(w, h) * 0.16;
     const sunX = w * 0.68;
     const sunY = gY - sunR * 0.35;
@@ -747,11 +833,9 @@ export class GameEngine {
     ctx.arc(sunX, sunY, sunR * 1.9, 0, Math.PI * 2);
     ctx.fill();
 
-    // Far & mid parallax skylines with beacons
     this._drawBuildings(this.farBuildings, 0.16, t.far, gY, false, t.accent);
     this._drawBuildings(this.midBuildings, 0.36, t.mid, gY, true, t.accent);
 
-    // Ground deck + neon perspective grid
     ctx.fillStyle = rgb(t.ground);
     ctx.fillRect(0, gY, w, h - gY);
 
@@ -765,39 +849,29 @@ export class GameEngine {
       ctx.lineTo(x - 56, h);
       ctx.stroke();
     }
-    ctx.strokeStyle = accentStr;
+    ctx.strokeStyle = this.slowTimer > 0 ? '#2dd4bf' : accentStr;
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.moveTo(0, gY);
     ctx.lineTo(w, gY);
     ctx.stroke();
 
-    // Speed lines
-    if (this.mode === 'playing' && this.speed > 500) {
-      const alpha = clamp((this.speed - 500) / 320, 0, 0.25);
-      ctx.strokeStyle = `rgba(248, 250, 252, ${alpha.toFixed(2)})`;
-      ctx.lineWidth = 1.2;
-      for (let i = 0; i < 6; i++) {
-        const lx = w - ((this.scrollX * 1.8 + i * 190) % (w + 180));
-        const ly = 70 + ((i * 73) % (gY - 120));
-        ctx.beginPath();
-        ctx.moveTo(lx, ly);
-        ctx.lineTo(lx + 48, ly);
-        ctx.stroke();
-      }
+    // Subtle slow-mo tint veil
+    if (this.slowTimer > 0) {
+      ctx.fillStyle = 'rgba(45, 212, 191, 0.08)';
+      ctx.fillRect(0, 0, w, h);
     }
 
     // Power-ups
     for (const pu of this.powerups) {
       const puy = pu.y + Math.sin(this.time * 4.5 + pu.phase) * 6;
-      const isShield = pu.type === 'shield';
-      const col = isShield ? '#38bdf8' : '#c084fc';
+      const meta = POWERUP_META[pu.type];
       ctx.save();
       ctx.translate(pu.x, puy);
-      ctx.shadowColor = col;
+      ctx.shadowColor = meta.color;
       ctx.shadowBlur = 16;
-      ctx.fillStyle = isShield ? 'rgba(56,189,248,0.22)' : 'rgba(192,132,252,0.22)';
-      ctx.strokeStyle = col;
+      ctx.fillStyle = meta.bg;
+      ctx.strokeStyle = meta.color;
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.arc(0, 0, pu.r, 0, Math.PI * 2);
@@ -807,8 +881,8 @@ export class GameEngine {
       ctx.fillStyle = '#f8fafc';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = '900 13px system-ui, sans-serif';
-      ctx.fillText(isShield ? 'S' : 'M', 0, 1);
+      ctx.font = pu.type === 'double' ? '900 11px system-ui, sans-serif' : '900 14px system-ui, sans-serif';
+      ctx.fillText(meta.glyph, 0, 1);
       ctx.restore();
     }
 
@@ -833,7 +907,7 @@ export class GameEngine {
 
     // Obstacles
     for (const o of this.obstacles) {
-      const oy = o.type === 'drone' ? o.y + Math.sin(this.time * 5 + o.bobPhase) * 4 : o.y;
+      const oy = o.type === 'drone' ? o.y + Math.sin(this.time * 4.5 + o.bobPhase) * 3.5 : o.y;
       if (o.type === 'barrier') {
         ctx.fillStyle = '#1e293b';
         ctx.fillRect(o.x, oy, o.w, o.h);
@@ -844,7 +918,6 @@ export class GameEngine {
         ctx.fillRect(o.x + 4, oy + 6, o.w - 8, 5);
       } else if (o.type === 'laser') {
         const pulse = 0.72 + 0.28 * Math.sin(this.time * 16 + o.pulse);
-        // Side emitter pods
         ctx.fillStyle = '#1e293b';
         ctx.fillRect(o.x, oy, 10, o.h);
         ctx.fillRect(o.x + o.w - 10, oy, 10, o.h);
@@ -852,7 +925,6 @@ export class GameEngine {
         ctx.lineWidth = 2;
         ctx.strokeRect(o.x, oy, 10, o.h);
         ctx.strokeRect(o.x + o.w - 10, oy, 10, o.h);
-        // Pulsing laser beams
         ctx.save();
         ctx.fillStyle = `rgba(244, 63, 94, ${pulse.toFixed(2)})`;
         ctx.shadowColor = '#f43f5e';
@@ -879,10 +951,21 @@ export class GameEngine {
       }
     }
 
-    // Player + scarf + active power-up aura
+    // Tour spotlight pulse around runner
+    if (this.tourPausedForPrompt) {
+      const r = 42 + Math.sin(this.time * 8) * 6;
+      ctx.save();
+      ctx.strokeStyle = this.tourStep === 2 ? '#4ade80' : '#38bdf8';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.arc(this.player.x, this.player.y - 26, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     this._drawPlayer();
 
-    // Particles
     for (const pt of this.particles) {
       ctx.globalAlpha = clamp(pt.life / pt.maxLife, 0, 1);
       ctx.fillStyle = pt.color;
@@ -892,7 +975,6 @@ export class GameEngine {
     }
     ctx.globalAlpha = 1;
 
-    // Floating popups
     ctx.textAlign = 'center';
     ctx.font = '800 13px system-ui, sans-serif';
     for (const pop of this.popups) {
@@ -920,9 +1002,7 @@ export class GameEngine {
         ctx.fillRect(bx, gY - b.h, b.w, b.h);
         if (withWindows && b.lit) {
           ctx.fillStyle = winStr;
-          for (let wy = gY - b.h + 12; wy < gY - 14; wy += 18) {
-            ctx.fillRect(bx + 8, wy, b.w - 16, 4);
-          }
+          for (let wy = gY - b.h + 12; wy < gY - 14; wy += 18) ctx.fillRect(bx + 8, wy, b.w - 16, 4);
         }
         if (b.beacon) {
           const blink = 0.25 + 0.75 * (Math.sin(this.time * 3 + b.phase) > 0.2 ? 1 : 0);
@@ -946,27 +1026,23 @@ export class GameEngine {
     const sliding = p.slideTimer > 0;
     const ph = sliding ? CONFIG.playerSlideH : CONFIG.playerH;
 
-    // Blink briefly after shield break
-    if (this.shieldGrace > 0 && Math.floor(this.time * 16) % 2 === 0) {
-      ctx.globalAlpha = 0.55;
-    }
+    if (this.graceTimer > 0 && Math.floor(this.time * 16) % 2 === 0) ctx.globalAlpha = 0.45;
 
-    // Motion trail
     for (let i = 0; i < p.trail.length; i++) {
       const tr = p.trail[i];
-      const a = (1 - i / p.trail.length) * 0.25;
-      ctx.fillStyle = rgb(skin.trail, a);
+      const a = (1 - i / p.trail.length) * 0.26;
+      const trailCol = this.doubleTimer > 0 ? [250, 204, 21] : skin.trail;
+      ctx.fillStyle = rgb(trailCol, a);
       ctx.beginPath();
       ctx.arc(tr.x, tr.y, 12 * (1 - i / p.trail.length), 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Flowing neon scarf
     ctx.save();
-    ctx.strokeStyle = skin.scarf;
+    ctx.strokeStyle = this.doubleTimer > 0 ? '#facc15' : skin.scarf;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.shadowColor = skin.scarf;
+    ctx.shadowColor = ctx.strokeStyle;
     ctx.shadowBlur = 10;
     ctx.lineWidth = 6;
     ctx.beginPath();
@@ -975,18 +1051,16 @@ export class GameEngine {
     ctx.stroke();
     ctx.restore();
 
-    // Ground shadow
     const airRatio = clamp((this.groundY - p.y) / 180, 0, 1);
     ctx.fillStyle = `rgba(0, 0, 0, ${(0.38 * (1 - airRatio * 0.65)).toFixed(2)})`;
     ctx.beginPath();
     ctx.ellipse(p.x, this.groundY + 3, 18 * (1 - airRatio * 0.35), 5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Magnet aura ring
     if (this.magnetTimer > 0) {
       const r = 34 + Math.sin(this.time * 10) * 4;
       ctx.save();
-      ctx.strokeStyle = 'rgba(192, 132, 252, 0.55)';
+      ctx.strokeStyle = 'rgba(192, 132, 252, 0.58)';
       ctx.lineWidth = 2;
       ctx.setLineDash([6, 6]);
       ctx.beginPath();
@@ -995,7 +1069,6 @@ export class GameEngine {
       ctx.restore();
     }
 
-    // Shield bubble
     if (this.shieldActive) {
       ctx.save();
       ctx.strokeStyle = '#38bdf8';
@@ -1015,7 +1088,6 @@ export class GameEngine {
     if (p.spin > 0) ctx.rotate(p.spin);
     ctx.scale(p.squash, p.stretch);
 
-    // Body capsule
     ctx.fillStyle = skin.body;
     ctx.shadowColor = skin.visor;
     ctx.shadowBlur = 14;
@@ -1026,15 +1098,10 @@ export class GameEngine {
     ctx.fill();
     ctx.shadowBlur = 0;
 
-    // Visor
     ctx.fillStyle = skin.visor;
-    if (sliding) {
-      ctx.fillRect(6, -6, 11, 6);
-    } else {
-      ctx.fillRect(1, -13, 11, 7);
-    }
+    if (sliding) ctx.fillRect(6, -6, 11, 6);
+    else ctx.fillRect(1, -13, 11, 7);
 
-    // Legs
     if (!sliding) {
       const swing = p.grounded ? Math.sin(p.runPhase) * 9 : 7;
       ctx.strokeStyle = skin.leg;

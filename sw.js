@@ -1,4 +1,4 @@
-const CACHE = 'pulse-runner-v2';
+const CACHE = 'pulse-runner-v3';
 const ASSETS = [
   './',
   './index.html',

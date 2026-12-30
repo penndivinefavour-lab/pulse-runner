@@ -7,7 +7,7 @@ export class SoundEngine {
     this.music = new Audio('audio/neon_pulse.ogg');
     this.music.loop = true;
     this.music.preload = 'auto';
-    this.music.volume = 0.34;
+    this.music.volume = 0.32;
     this.musicWanted = false;
   }
 
@@ -24,29 +24,17 @@ export class SoundEngine {
     this._syncMusic();
   }
 
-  setSfxMuted(flag) {
-    this.sfxMuted = Boolean(flag);
-  }
-
-  setMusicMuted(flag) {
-    this.musicMuted = Boolean(flag);
-    this._syncMusic();
-  }
-
-  setMusicPlaying(active) {
-    this.musicWanted = Boolean(active);
-    this._syncMusic();
-  }
-
-  setMusicDuck(ducked) {
-    this.music.volume = ducked ? 0.14 : 0.34;
+  setSfxMuted(flag) { this.sfxMuted = Boolean(flag); }
+  setMusicMuted(flag) { this.musicMuted = Boolean(flag); this._syncMusic(); }
+  setMusicPlaying(active) { this.musicWanted = Boolean(active); this._syncMusic(); }
+  setMusicDuck(ducked) { this.music.volume = ducked ? 0.13 : 0.32; }
+  setMusicRate(rate) {
+    try { this.music.playbackRate = rate; } catch {}
   }
 
   _syncMusic() {
     if (this.musicWanted && !this.musicMuted) {
-      if (this.music.paused) {
-        this.music.play().catch(() => {});
-      }
+      if (this.music.paused) this.music.play().catch(() => {});
     } else if (!this.music.paused) {
       this.music.pause();
     }
@@ -69,32 +57,35 @@ export class SoundEngine {
     osc.stop(now + dur + 0.03);
   }
 
-  jump() {
-    this._tone('triangle', 260, 560, 0.11, 0.13);
-  }
-
+  jump() { this._tone('triangle', 260, 560, 0.11, 0.13); }
   doubleJump() {
     this._tone('sine', 420, 920, 0.14, 0.12);
     this._tone('triangle', 280, 620, 0.12, 0.07, 0.02);
   }
-
-  slide() {
-    this._tone('sawtooth', 260, 110, 0.11, 0.05);
-  }
-
+  slide() { this._tone('sawtooth', 260, 110, 0.11, 0.05); }
   shard(combo = 1) {
     const base = 520 + Math.min(combo, 6) * 85;
     this._tone('sine', base, base * 1.45, 0.11, 0.11);
   }
-
-  nearMiss() {
-    this._tone('triangle', 740, 1080, 0.09, 0.06);
+  nearMiss() { this._tone('triangle', 740, 1080, 0.09, 0.06); }
+  guideGood() {
+    this._tone('sine', 523, 784, 0.12, 0.1);
+    this._tone('sine', 784, 1046, 0.14, 0.1, 0.06);
   }
 
   powerup(type) {
     if (type === 'shield') {
       this._tone('sine', 440, 880, 0.14, 0.12);
       this._tone('triangle', 660, 1320, 0.18, 0.1, 0.07);
+    } else if (type === 'slow') {
+      this._tone('sine', 660, 260, 0.24, 0.12);
+      this._tone('triangle', 440, 200, 0.22, 0.08, 0.05);
+    } else if (type === 'double') {
+      this._tone('triangle', 587, 880, 0.11, 0.12);
+      this._tone('sine', 880, 1175, 0.16, 0.11, 0.06);
+    } else if (type === 'heart') {
+      this._tone('sine', 440, 587, 0.11, 0.12);
+      this._tone('sine', 587, 880, 0.18, 0.12, 0.07);
     } else {
       this._tone('triangle', 520, 780, 0.12, 0.11);
       this._tone('sine', 780, 1170, 0.14, 0.1, 0.06);
@@ -104,6 +95,11 @@ export class SoundEngine {
   shieldBreak() {
     this._tone('sawtooth', 520, 140, 0.24, 0.16);
     this._tone('sine', 960, 260, 0.22, 0.1);
+  }
+
+  hurt() {
+    this._tone('sawtooth', 220, 75, 0.22, 0.17);
+    this._tone('triangle', 140, 58, 0.2, 0.11, 0.04);
   }
 
   buy() {

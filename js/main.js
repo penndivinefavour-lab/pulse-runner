@@ -6,22 +6,33 @@ import { GameEngine } from './engine.js';
 const BEST_KEY = 'pulse_runner_best_v1';
 const MUTE_KEY = 'pulse_runner_mute_v1';
 const MUSIC_KEY = 'pulse_runner_music_mute_v1';
+const TOUR_KEY = 'pulse_runner_tour_done_v3';
 
 const el = (id) => document.getElementById(id);
 
 const canvas = el('game');
 const hud = el('hud');
 const touchBar = el('touchBar');
+const slideBtn = el('slideBtn');
+const tourBanner = el('tourBanner');
+const tourTitle = el('tourTitle');
+const tourBody = el('tourBody');
+
 const titleScreen = el('titleScreen');
+const guideScreen = el('guideScreen');
 const pauseScreen = el('pauseScreen');
 const gameOverScreen = el('gameOverScreen');
 const shopScreen = el('shopScreen');
 
 const scoreVal = el('scoreVal');
 const bestVal = el('bestVal');
+const heartsBar = el('heartsBar');
+const pacePill = el('pacePill');
 const comboBadge = el('comboBadge');
 const shieldPill = el('shieldPill');
 const magnetPill = el('magnetPill');
+const slowPill = el('slowPill');
+const doublePill = el('doublePill');
 const titleBest = el('titleBest');
 const finalScore = el('finalScore');
 const finalBest = el('finalBest');
@@ -36,6 +47,7 @@ const iconMusicOff = el('iconMusicOff');
 let bestScore = Number(localStorage.getItem(BEST_KEY) || 0);
 let sfxMuted = localStorage.getItem(MUTE_KEY) === '1';
 let musicMuted = localStorage.getItem(MUSIC_KEY) === '1';
+let tourDone = localStorage.getItem(TOUR_KEY) === '1';
 let shopReturnTo = 'title';
 
 const shop = new ShopStore();
@@ -65,7 +77,6 @@ function renderShop() {
   refreshBankLabels();
   const m = shop.getMission();
   el('missionCard').innerHTML = `<strong>NEXT MISSION · +${m.reward} ◆</strong>${m.label}`;
-
   const grid = el('skinGrid');
   grid.innerHTML = '';
   for (const s of CONFIG.skins) {
@@ -100,18 +111,31 @@ function renderShop() {
 
 function setScreens(active) {
   titleScreen.classList.toggle('hidden', active !== 'title');
+  guideScreen.classList.toggle('hidden', active !== 'guide');
   pauseScreen.classList.toggle('hidden', active !== 'paused');
   gameOverScreen.classList.toggle('hidden', active !== 'gameover');
   shopScreen.classList.toggle('hidden', active !== 'shop');
   const inRun = active === 'playing' || active === 'paused';
   hud.classList.toggle('hidden', !inRun);
   touchBar.classList.toggle('hidden', active !== 'playing');
+  if (active !== 'playing') tourBanner.classList.add('hidden');
+}
+
+function toggleTimerPill(node, label, secs) {
+  if (secs > 0) {
+    node.textContent = `${label} ${Math.ceil(secs)}s`;
+    node.classList.remove('hidden');
+  } else {
+    node.classList.add('hidden');
+  }
 }
 
 const game = new GameEngine(canvas, sound, {
-  onHud({ score, combo, shield, magnetTimer }) {
+  onHud({ score, combo, hearts, maxHearts, shield, magnetTimer, slowTimer, doubleTimer, paceZone }) {
     scoreVal.textContent = score.toLocaleString();
     if (score > bestScore) bestVal.textContent = score.toLocaleString();
+    heartsBar.textContent = '♥'.repeat(Math.max(0, hearts)) + '♡'.repeat(Math.max(0, maxHearts - hearts));
+    pacePill.textContent = slowTimer > 0 ? 'SLOW-MO' : paceZone;
 
     if (combo > 1) {
       comboBadge.textContent = `x${combo}`;
@@ -120,14 +144,29 @@ const game = new GameEngine(canvas, sound, {
       comboBadge.classList.add('hidden');
     }
     shieldPill.classList.toggle('hidden', !shield);
-    if (magnetTimer > 0) {
-      magnetPill.textContent = `M ${Math.ceil(magnetTimer)}s`;
-      magnetPill.classList.remove('hidden');
-    } else {
-      magnetPill.classList.add('hidden');
+    toggleTimerPill(magnetPill, 'M', magnetTimer);
+    toggleTimerPill(slowPill, 'T', slowTimer);
+    toggleTimerPill(doublePill, '2×', doubleTimer);
+  },
+  onTourChange(info) {
+    if (!info) {
+      tourBanner.classList.add('hidden');
+      slideBtn.classList.remove('pulse-guide');
+      return;
     }
+    tourTitle.textContent = info.title;
+    tourBody.textContent = info.body;
+    tourBanner.classList.remove('hidden');
+    slideBtn.classList.toggle('pulse-guide', info.step === 3 && info.title.includes('SLIDE'));
+  },
+  onTourComplete() {
+    tourDone = true;
+    localStorage.setItem(TOUR_KEY, '1');
+    slideBtn.classList.remove('pulse-guide');
   },
   onGameOver(stats) {
+    tourBanner.classList.add('hidden');
+    slideBtn.classList.remove('pulse-guide');
     const isRecord = stats.score > bestScore;
     if (isRecord) {
       bestScore = stats.score;
@@ -162,22 +201,46 @@ game.startLoop();
 // Buttons
 el('playBtn').addEventListener('click', () => {
   setScreens('playing');
-  game.startGame();
+  game.startGame({ withTour: !tourDone });
 });
 
 el('retryBtn').addEventListener('click', () => {
   setScreens('playing');
-  game.startGame();
+  game.startGame({ withTour: false });
 });
 
 el('restartFromPauseBtn').addEventListener('click', () => {
   setScreens('playing');
-  game.startGame();
+  game.startGame({ withTour: false });
 });
 
 el('homeBtn').addEventListener('click', () => {
   game.toTitle();
   setScreens('title');
+});
+
+el('homeFromPauseBtn').addEventListener('click', () => {
+  game.toTitle();
+  setScreens('title');
+});
+
+el('openGuideBtn').addEventListener('click', () => {
+  sound.unlock();
+  setScreens('guide');
+});
+
+el('closeGuideBtn').addEventListener('click', () => {
+  setScreens('title');
+});
+
+el('replayTourBtn').addEventListener('click', () => {
+  setScreens('playing');
+  game.startGame({ withTour: true });
+});
+
+el('skipTourBtn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  game.skipTour();
 });
 
 el('openShopTitleBtn').addEventListener('click', () => {
@@ -230,7 +293,7 @@ el('musicBtn').addEventListener('click', () => {
   refreshAudioIcons();
 });
 
-el('slideBtn').addEventListener('pointerdown', (e) => {
+slideBtn.addEventListener('pointerdown', (e) => {
   e.stopPropagation();
   game.triggerSlide();
 });
@@ -264,7 +327,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     if (game.mode === 'title' || game.mode === 'gameover') {
       setScreens('playing');
-      game.startGame();
+      game.startGame({ withTour: game.mode === 'title' && !tourDone });
     } else if (game.mode === 'playing') {
       game.queueJump();
     }
@@ -284,7 +347,7 @@ window.addEventListener('keydown', (e) => {
 
 window.addEventListener('resize', () => game.resize());
 
-// Offline PWA Service Worker v2
+// Offline PWA Service Worker v3
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === '127.0.0.1' || location.hostname === 'localhost')) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});

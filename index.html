@@ -18,32 +18,49 @@
     <!-- HUD -->
     <header id="hud" class="hud hidden">
       <div class="hud-left">
-        <div class="stat">
-          <span class="stat-label">SCORE</span>
-          <span id="scoreVal" class="stat-val">0</span>
+        <div class="hud-top-row">
+          <div class="stat">
+            <span class="stat-label">SCORE</span>
+            <span id="scoreVal" class="stat-val">0</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">BEST</span>
+            <span id="bestVal" class="stat-val muted">0</span>
+          </div>
+          <div id="heartsBar" class="hearts" aria-label="Hearts">♥♥♥</div>
         </div>
-        <div class="stat">
-          <span class="stat-label">BEST</span>
-          <span id="bestVal" class="stat-val muted">0</span>
+        <div class="hud-chips">
+          <div id="pacePill" class="pace-pill">CRUISE</div>
+          <div id="comboBadge" class="combo hidden">x1</div>
+          <div id="shieldPill" class="pu-pill shield hidden">S</div>
+          <div id="magnetPill" class="pu-pill magnet hidden">M 0s</div>
+          <div id="slowPill" class="pu-pill slow hidden">T 0s</div>
+          <div id="doublePill" class="pu-pill double hidden">2× 0s</div>
         </div>
-        <div id="comboBadge" class="combo hidden">x1</div>
-        <div id="shieldPill" class="pu-pill shield hidden">S</div>
-        <div id="magnetPill" class="pu-pill magnet hidden">M 0s</div>
       </div>
       <div class="hud-right">
         <button id="musicBtn" class="icon-btn" type="button" aria-label="Toggle music">
-          <svg id="iconMusicOn" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-          <svg id="iconMusicOff" class="hidden" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+          <svg id="iconMusicOn" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          <svg id="iconMusicOff" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
         </button>
         <button id="muteBtn" class="icon-btn" type="button" aria-label="Toggle sound effects">
-          <svg id="iconSoundOn" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
-          <svg id="iconSoundOff" class="hidden" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          <svg id="iconSoundOn" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+          <svg id="iconSoundOff" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
         </button>
         <button id="pauseBtn" class="icon-btn" type="button" aria-label="Pause game">
-          <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
         </button>
       </div>
     </header>
+
+    <!-- Interactive Tour Guide Card (floating near top-center during first run) -->
+    <div id="tourBanner" class="tour-banner hidden">
+      <div class="tour-top">
+        <span id="tourTitle" class="tour-title">STEP 1/3 · JUMP</span>
+        <button id="skipTourBtn" class="tour-skip" type="button">SKIP</button>
+      </div>
+      <div id="tourBody" class="tour-body">Tap anywhere when you reach the barrier.</div>
+    </div>
 
     <!-- Bottom touch assist strip -->
     <div id="touchBar" class="touch-bar hidden">
@@ -54,16 +71,41 @@
     <!-- Title Overlay -->
     <section id="titleScreen" class="overlay">
       <div class="panel">
-        <div class="pill">v0.2 · POWER-UPS &amp; SKINS</div>
+        <div class="pill">v0.3 · FAIR PACE &amp; GUIDE</div>
         <h1>PULSE<br><span>RUNNER</span></h1>
-        <p class="sub">Jump barriers, slide under drones &amp; lasers, grab Shields &amp; Magnets.</p>
+        <p class="sub">3 hearts, smooth pace zones, 5 power-ups &amp; a live interactive tour for new players.</p>
         <button id="playBtn" class="primary-btn" type="button">PLAY</button>
-        <button id="openShopTitleBtn" class="ghost-btn" type="button">SKINS &amp; MISSIONS · <span id="titleBank">0</span> ◆</button>
-        <div class="controls-mini">
-          <span><strong>Tap / Space</strong> Jump &amp; Double-Jump</span>
-          <span><strong>Swipe ↓ / Button</strong> Slide &amp; Fast-Drop</span>
+        <div class="title-actions">
+          <button id="openShopTitleBtn" class="ghost-btn" type="button">SKINS · <span id="titleBank">0</span> ◆</button>
+          <button id="openGuideBtn" class="ghost-btn" type="button">? GUIDE</button>
+        </div>
+        <div class="legend">
+          <span class="lg shield"><b>S</b> Shield</span>
+          <span class="lg magnet"><b>M</b> Magnet</span>
+          <span class="lg slow"><b>T</b> Slow</span>
+          <span class="lg double"><b>2×</b> Boost</span>
+          <span class="lg heart"><b>+</b> Heart</span>
         </div>
         <div id="titleBest" class="best-line"></div>
+      </div>
+    </section>
+
+    <!-- Guide Modal (quick visual overview + replay interactive tour) -->
+    <section id="guideScreen" class="overlay hidden">
+      <div class="panel shop-panel">
+        <div class="shop-head">
+          <h2>HOW TO PLAY</h2>
+        </div>
+        <div class="guide-row"><span class="g-key">TAP</span><span><strong>Jump</strong> low barriers. Tap <strong>again in air</strong> to double-jump tall walls.</span></div>
+        <div class="guide-row"><span class="g-key">↓</span><span><strong>Slide</strong> under drones &amp; lasers. Swipe down or tap <strong>SLIDE ↓</strong>.</span></div>
+        <div class="guide-row"><span class="g-key red">♥♥♥</span><span>You have <strong>3 hearts</strong>. A hit blinks &amp; slows the pace so you can recover.</span></div>
+        <div class="guide-row"><span class="g-key cyan">S</span><span><strong>Shield</strong> blocks 1 hit without losing a heart.</span></div>
+        <div class="guide-row"><span class="g-key purple">M</span><span><strong>Magnet</strong> pulls nearby shards in for 8 seconds.</span></div>
+        <div class="guide-row"><span class="g-key teal">T</span><span><strong>Slow-Mo</strong> drops speed to 64% for 6.5 seconds.</span></div>
+        <div class="guide-row"><span class="g-key gold">2×</span><span><strong>2× Boost</strong> doubles score &amp; shard points for 8s.</span></div>
+        <div class="guide-row"><span class="g-key green">+</span><span><strong>Heart</strong> restores 1 lost heart when below 3.</span></div>
+        <button id="replayTourBtn" class="primary-btn" type="button" style="margin-top:12px">START LIVE TOUR</button>
+        <button id="closeGuideBtn" class="ghost-btn" type="button">BACK</button>
       </div>
     </section>
 
@@ -73,6 +115,7 @@
         <h2>PAUSED</h2>
         <button id="resumeBtn" class="primary-btn" type="button">RESUME</button>
         <button id="restartFromPauseBtn" class="ghost-btn" type="button">RESTART</button>
+        <button id="homeFromPauseBtn" class="ghost-btn" type="button">TITLE</button>
       </div>
     </section>
 
@@ -97,8 +140,10 @@
           </div>
         </div>
         <button id="retryBtn" class="primary-btn" type="button">PLAY AGAIN</button>
-        <button id="openShopEndBtn" class="ghost-btn" type="button">SHOP · <span id="endBank">0</span> ◆</button>
-        <button id="homeBtn" class="ghost-btn" type="button">TITLE</button>
+        <div class="title-actions">
+          <button id="openShopEndBtn" class="ghost-btn" type="button">SHOP · <span id="endBank">0</span> ◆</button>
+          <button id="homeBtn" class="ghost-btn" type="button">TITLE</button>
+        </div>
       </div>
     </section>
 
