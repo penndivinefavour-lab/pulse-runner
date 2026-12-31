@@ -1,0 +1,41 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'io.github.penndivinefavour.pulserunner'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "io.github.penndivinefavour.pulserunner"
+        minSdk 24
+        targetSdk 35
+        versionCode 3
+        versionName "0.3.0"
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+            debuggable false
+        }
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        resources {
+            excludes += '/META-INF/{AL2.0,LGPL2.1}'
+        }
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+}
